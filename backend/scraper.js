@@ -21,6 +21,7 @@ const { chromium } = require('playwright');
 const path  = require('path');
 const fs    = require('fs-extra');
 const { logger, detectChromeUserDataDir, getChromeProfile, sleep } = require('./utils');
+const { hasSession, SESSION_DIR } = require('./login');
 
 // ─── Configurable Timeouts ────────────────────────────────────────────────────
 
@@ -37,17 +38,24 @@ async function scrape(url, onEvent) {
     if (typeof onEvent === 'function') onEvent(payload);
   };
 
-  const chromeUserDataDir = detectChromeUserDataDir();
-  const chromeProfile     = getChromeProfile();
-  const chromeProfileDir  = path.join(chromeUserDataDir, chromeProfile);
-
-  // We'll copy cookies to a temp profile so we can run alongside existing Chrome
   const tempProfileDir = path.join(__dirname, '..', 'logs', '_playwright_profile');
 
   emit('progress', 'Preparing browser session…');
 
-  // Copy Chrome cookies to temp profile (so we don't need to close Chrome)
-  await prepareTempProfile(chromeProfileDir, tempProfileDir, emit);
+  // Check if we have a saved session from login flow
+  const sessionExists = await hasSession();
+
+  if (sessionExists) {
+    emit('progress', 'Saved Facebook session found — using it…');
+    await fs.ensureDir(tempProfileDir);
+  } else {
+    // Fall back to copying from Chrome profile
+    emit('progress', 'No saved session found — trying Chrome profile…');
+    const chromeUserDataDir = detectChromeUserDataDir();
+    const chromeProfile     = getChromeProfile();
+    const chromeProfileDir  = path.join(chromeUserDataDir, chromeProfile);
+    await prepareTempProfile(chromeProfileDir, tempProfileDir, emit);
+  }
 
   let context;
 
@@ -77,6 +85,19 @@ async function scrape(url, onEvent) {
       ],
       ignoreDefaultArgs: ['--enable-automation', '--enable-blink-features=AutomationControlled'],
     });
+
+    // If we have a saved session, inject cookies into context
+    if (sessionExists) {
+      try {
+        const savedCookies = await fs.readJson(path.join(SESSION_DIR, 'cookies.json'));
+        if (Array.isArray(savedCookies) && savedCookies.length > 0) {
+          await context.addCookies(savedCookies);
+          emit('progress', `Session cookies loaded (${savedCookies.length} cookies) ✓`);
+        }
+      } catch (e) {
+        logger.warn(`Cookie load error: ${e.message}`);
+      }
+    }
 
     const page = await context.newPage();
 

@@ -35,6 +35,14 @@ const resultCount     = document.getElementById('result-count');
 const downloadBtn     = document.getElementById('download-btn');
 const newScrapeBtn    = document.getElementById('new-scrape-btn');
 
+// Session UI Elements
+const sessionDot       = document.getElementById('session-dot');
+const sessionText      = document.getElementById('session-text');
+const loginBtn         = document.getElementById('login-btn');
+const logoutBtn        = document.getElementById('logout-btn');
+const loginProgressWrap = document.getElementById('login-progress-wrap');
+const loginStatusMsg   = document.getElementById('login-status-msg');
+
 // ─── State ─────────────────────────────────────────────────────────────────
 
 let currentEventSource = null;
@@ -74,6 +82,14 @@ clearBtn.addEventListener('click', () => {
 errorDismiss.addEventListener('click', hideError);
 
 newScrapeBtn.addEventListener('click', resetToInput);
+
+// Session event listeners
+loginBtn.addEventListener('click', handleFbLogin);
+logoutBtn.addEventListener('click', handleFbLogout);
+
+// Check session on startup
+checkSessionStatus();
+
 
 // ─── Main Handler ─────────────────────────────────────────────────────────────
 
@@ -370,3 +386,85 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
+
+// ─── Session Management Helpers ───────────────────────────────────────────────
+
+async function checkSessionStatus() {
+  try {
+    const res  = await fetch('/api/session-status');
+    const data = await res.json();
+    if (data.loggedIn) {
+      sessionDot.className = 'badge-dot dot-green';
+      sessionText.textContent = 'Facebook session loaded (using saved cookies)';
+      loginBtn.innerHTML = '🔑 Refresh Session';
+      logoutBtn.classList.remove('hidden');
+    } else {
+      sessionDot.className = 'badge-dot dot-red';
+      sessionText.textContent = 'No saved session (uses local Chrome profile)';
+      loginBtn.innerHTML = '🔑 Login to Facebook';
+      logoutBtn.classList.add('hidden');
+    }
+  } catch (err) {
+    console.error('Failed to fetch session status:', err);
+  }
+}
+
+async function handleFbLogin() {
+  hideError();
+  loginProgressWrap.classList.remove('hidden');
+  loginBtn.setAttribute('disabled', 'true');
+  logoutBtn.classList.add('hidden');
+  loginStatusMsg.textContent = 'Opening browser window...';
+
+  // Open SSE stream for login progress
+  const loginEventSource = new EventSource('/api/login', { withCredentials: true });
+
+  loginEventSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'progress') {
+        loginStatusMsg.textContent = data.message;
+      } else if (data.type === 'done') {
+        loginStatusMsg.textContent = data.message;
+        setTimeout(() => {
+          loginProgressWrap.classList.add('hidden');
+          loginBtn.removeAttribute('disabled');
+          checkSessionStatus();
+        }, 3000);
+        loginEventSource.close();
+      } else if (data.type === 'error') {
+        showError(data.message);
+        loginProgressWrap.classList.add('hidden');
+        loginBtn.removeAttribute('disabled');
+        checkSessionStatus();
+        loginEventSource.close();
+      }
+    } catch (_) {}
+  };
+
+  loginEventSource.onerror = () => {
+    showError('Lost connection to server during login.');
+    loginProgressWrap.classList.add('hidden');
+    loginBtn.removeAttribute('disabled');
+    checkSessionStatus();
+    loginEventSource.close();
+  };
+}
+
+async function handleFbLogout() {
+  if (!confirm('Are you sure you want to clear your saved session? You will revert to using your local Chrome profile.')) {
+    return;
+  }
+  try {
+    const res  = await fetch('/api/logout', { method: 'DELETE' });
+    const data = await res.json();
+    if (data.success) {
+      checkSessionStatus();
+    } else {
+      showError(data.error || 'Failed to logout.');
+    }
+  } catch (err) {
+    showError('Network error while logging out.');
+  }
+}
+

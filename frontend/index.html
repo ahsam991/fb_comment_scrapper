@@ -44,6 +44,28 @@
     <!-- ── Main Card ───────────────────────────────────────────────────── -->
     <main class="main-card">
 
+      <!-- Facebook Session / Login Panel -->
+      <section class="section session-panel">
+        <div class="session-status-row">
+          <div class="session-indicator">
+            <span id="session-dot" class="badge-dot dot-gray"></span>
+            <span id="session-text">Checking Facebook session...</span>
+          </div>
+          <div class="session-actions">
+            <button id="login-btn" class="btn btn-secondary btn-sm">
+              🔑 Login to Facebook
+            </button>
+            <button id="logout-btn" class="btn btn-ghost btn-sm hidden">
+              Clear Session
+            </button>
+          </div>
+        </div>
+        <div id="login-progress-wrap" class="hidden">
+          <div class="spinner-small"></div>
+          <span id="login-status-msg">Opening browser window...</span>
+        </div>
+      </section>
+
       <!-- Input Section -->
       <section id="input-section" class="section">
         <div class="section-label">
